@@ -1,0 +1,49 @@
+# cronguard.yaml — example configuration
+
+jobs:
+  nightly-backup:
+    command: "./scripts/backup.sh"
+    timeout: 300
+    assert:
+      - name: backup-file-written
+        type: file_newer_than
+        path: /var/backups/app/latest.tar.gz
+        max_age_seconds: 3600
+
+      - name: backup-record-logged
+        type: sql
+        dsn: "sqlite:///app.db"
+        query: "SELECT COUNT(*) FROM backup_runs WHERE created_at > datetime('now', '-1 hour')"
+        min: 1
+
+  sync-orders:
+    command: "python sync/pull_orders.py"
+    timeout: 120
+    assert:
+      - name: orders-synced
+        type: sql
+        dsn: "postgresql://app:password@localhost/mydb"
+        query: "SELECT COUNT(*) FROM orders WHERE synced_at > NOW() - INTERVAL '10 minutes'"
+        min: 1
+
+      - name: sync-api-healthy
+        type: http
+        url: "https://api.mystore.com/health"
+        status: 200
+
+  cleanup-temp:
+    command: "find /tmp/uploads -mtime +1 -delete"
+    assert:
+      - name: confirm-cleanup
+        type: command
+        command: "find /tmp/uploads -mtime +1 | wc -l"
+        stdout_matches: "^0$"
+
+alerts:
+  channels:
+    - type: telegram
+      token: "${TELEGRAM_BOT_TOKEN}"
+      chat_id: "${TELEGRAM_CHAT_ID}"
+
+    - type: slack
+      url: "${SLACK_WEBHOOK_URL}"
